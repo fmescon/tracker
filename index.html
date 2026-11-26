@@ -212,10 +212,43 @@ async function gt(id){const db=await odb();return new Promise((r,j)=>{const q=db
 async function dl(id){const db=await odb();return new Promise((r,j)=>{const tx=db.transaction(ST,"readwrite");tx.objectStore(ST).delete(id);tx.oncomplete=r;tx.onerror=()=>j(tx.error);});}
 async function ga(){const db=await odb();return new Promise((r,j)=>{const q=db.transaction(ST,"readonly").objectStore(ST).getAll();q.onsuccess=()=>r(q.result||[]);q.onerror=()=>j(q.error);});}
 async function ca(){const db=await odb();return new Promise((r,j)=>{const tx=db.transaction(ST,"readwrite");tx.objectStore(ST).clear();tx.oncomplete=r;tx.onerror=()=>j(tx.error);});}
-const DF={childName:"My Daughter",year:"P1",scale:[...DS],subjects:{},scores:{},formative:[],enrichment:[],achievements:[],skills:[],docs:{},timetables:[],calEvents:[]};
-function ld(){try{const r=localStorage.getItem("av5");if(r)return{...DF,...JSON.parse(r)};}catch(e){}return{...DF};}
+const APP_VERSION=5;/* increment this whenever the data structure changes */
+const DEFAULT_GRADING=[
+  {id:"g1",label:"AL 1",min:90,max:100,color:"#1A7F3C"},
+  {id:"g2",label:"AL 2",min:85,max:89,color:"#4CAF50"},
+  {id:"g3",label:"AL 3",min:80,max:84,color:"#8BC34A"},
+  {id:"g4",label:"AL 4",min:75,max:79,color:"#FFC107"},
+  {id:"g5",label:"AL 5",min:65,max:74,color:"#FF9800"},
+  {id:"g6",label:"AL 6",min:45,max:64,color:"#FF5722"},
+  {id:"g7",label:"AL 7",min:20,max:44,color:"#E53935"},
+  {id:"g8",label:"AL 8",min:0,max:19,color:"#B71C1C"},
+];
+const DF={childName:"My Daughter",year:"P1",scale:[...DS],subjects:{},scores:{},formative:[],enrichment:[],achievements:[],skills:[],docs:{},timetables:[],calEvents:[],grading:[...DEFAULT_GRADING],reportBooks:[]};
+/* ── Data migration: runs on every import to bring old backups up to current structure ── */
+function migrateData(raw){
+  let d={...DF,...raw};
+  const v=raw._appVersion||0;
+  /* v0→v1: ensure calEvents array exists */
+  if(v<1){d.calEvents=d.calEvents||[];}
+  /* v1→v2: ensure timetables array exists */
+  if(v<2){d.timetables=d.timetables||[];}
+  /* v2→v3: ensure enrichment items have milestones array */
+  if(v<3){d.enrichment=(d.enrichment||[]).map(a=>({...a,milestones:a.milestones||[]}));}
+  /* v3→v4: ensure formative items have paperIds/paperMeta */
+  if(v<4){d.formative=(d.formative||[]).map(f=>({...f,paperIds:f.paperIds||[],paperMeta:f.paperMeta||{}}));}
+  /* v4→v5: ensure grading system and reportBooks exist */
+  if(v<5){d.grading=d.grading||[...DEFAULT_GRADING];d.reportBooks=d.reportBooks||[];}
+  /* always: ensure required top-level arrays/objects exist */
+  d.subjects=d.subjects||{};d.scores=d.scores||{};d.formative=d.formative||[];
+  d.enrichment=d.enrichment||[];d.achievements=d.achievements||[];d.skills=d.skills||[];
+  d.docs=d.docs||{};d.timetables=d.timetables||[];d.calEvents=d.calEvents||[];
+  d.grading=d.grading||[...DEFAULT_GRADING];d.reportBooks=d.reportBooks||[];
+  d._appVersion=APP_VERSION;
+  return d;
+}
+function ld(){try{const r=localStorage.getItem("av5");if(r)return migrateData(JSON.parse(r));}catch(e){}return{...DF,_appVersion:APP_VERSION};}
 function sd(d){try{const c={...d,docs:Object.fromEntries(Object.entries(d.docs||{}).map(([k,v])=>{const{data:_,...m}=v;return[k,m];}))};localStorage.setItem("av5",JSON.stringify(c));}catch(e){}}
-function cwa(sub,wa,e){const cs=wa==="wa1"?sub.wa1c:sub.wa2c;if(!cs?.length)return null;const sc=e?.[wa]?.sc||{};let g=0,t=0;cs.forEach(c=>{if(sc[c.id]!==undefined&&c.total>0){g+=sc[c.id];t+=c.total;}});return t>0?Math.round((g/t)*100):null;}
+function cwa(sub,wa,e){const cs=wa==="wa1"?sub.wa1c:sub.wa2c;if(!cs?.length)return null;const sc=e?.[wa]?.sc||{};let g=0,t=0;cs.forEach(c=>{const v=sc[c.id];if(v!==undefined&&!isNaN(v)&&c.total>0){g+=v;t+=c.total;}});return t>0?Math.round((g/t)*100):null;}
 function cov(sub,e){const s1=cwa(sub,"wa1",e),s2=cwa(sub,"wa2",e),w1=sub.wa1w,w2=sub.wa2w;if(w1&&w2&&s1!==null&&s2!==null)return Math.round((s1*w1+s2*w2)/(w1+w2));if(s1!==null&&s2===null)return s1;if(s2!==null&&s1===null)return s2;return null;}
 function Btn({ch,onClick,p,d,sm,st}){return <button className={`btn${p?" btnp":""}${d?" btnd":""}${sm?" btns":""}`} style={st} onClick={onClick}>{ch}</button>;}
 function Bdg({v,goal}){if(v===null||v===undefined)return <span className="bdg bx">Pending</span>;const c=goal?(v>=goal?"bg":v>=goal-10?"ba":"br"):"bb";return <span className={`bdg ${c}`}>{v}%</span>;}
@@ -345,7 +378,7 @@ function DashPage({data,setPage}){
     {!subs.length?<div className="empty">No subjects yet.</div>:subs.map(sub=>{const o=cov(sub,data.scores[data.year+"_"+sub.id]);const g=sub.goal||70;const c=cc(sub.color);const has=o!==null;const ot=has&&o>=g;const diff=has?o-g:null;return <div key={sub.id} style={{marginBottom:16}}><div className="row" style={{marginBottom:17,gap:5}}><span style={{width:7,height:7,borderRadius:"50%",background:c.sw,display:"inline-block",flexShrink:0}}/><span style={{fontWeight:500,fontSize:11}}>{sub.name}</span></div><div className="pbar-bg"><div className="pbar" style={{width:(has?Math.min(o,100):0)+"%",background:c.bar}}/><div className="gmark" style={{left:g+"%"}}/><div className="glbl" style={{left:g+"%"}}>🎯{g}%</div></div><div className="rowsb" style={{marginTop:4}}>{has?<span style={{fontWeight:600,color:ot?"#0F6E56":"#A32D2D",fontSize:12}}>{o}%<span style={{fontWeight:400,fontSize:10,marginLeft:3,color:"#888"}}>({diff>=0?"+":""}{diff}% vs goal)</span></span>:<span style={{color:"#aaa",fontSize:11}}>No score yet</span>}{has&&<span className={`bdg ${ot?"bg":"br"}`}>{ot?"✓ On track":"✗ Below goal"}</span>}</div></div>;})}
   </div>
   <div className="card" style={{marginBottom:10}}>
-    <div className="ctitle">Recently reviewed</div>
+    <div className="ctitle">Current progress</div>
     {!recentMls.length
       ?<div style={{fontSize:12,color:"#888"}}>No reviews logged yet. Go to Enrichment to log milestones.</div>
       :<>{recentMls.slice(0,5).map((r,i)=>{
@@ -470,7 +503,7 @@ function CompAdj({tp,cs,cl_,wl}){
     {pids.length>0&&<div style={{fontSize:11,color:"#888",marginBottom:8,padding:"5px 8px",background:"rgba(0,0,0,.04)",borderRadius:6}}>💡 Remaining <strong>{unp.map(c=>c.name).join(", ")}</strong> need {ok?<strong style={{color:upct>85?"#A32D2D":upct>65?"#BA7517":"#0F6E56"}}>{upct}%</strong>:<strong style={{color:"#A32D2D"}}>not achievable</strong>}</div>}
     {cs.map(c=>{const ip=pids.includes(c.id);const dm=Math.ceil((tp/100)*c.total);const mk=ip?ov[c.id]:(unp.length>0&&pids.length>0?Math.ceil((Math.max(0,left)/utot)*c.total):dm);const pct=c.total>0?Math.round((mk/c.total)*100):0;const col=pct>85?"#A32D2D":pct>65?"#BA7517":"#0F6E56";
     return <div key={c.id} style={{padding:"7px 0",borderBottom:"1px solid rgba(0,0,0,.05)"}}><div className="rowsb" style={{marginBottom:4}}><span style={{fontWeight:ip?500:400}}>{c.name}{ip&&<span style={{fontSize:10,color:cl_.tx,marginLeft:5,padding:"1px 5px",borderRadius:8,background:cl_.bg}}>pinned</span>}</span><span style={{fontWeight:500,color:col}}>{mk}/{c.total}<span style={{fontWeight:400,color:"#888",marginLeft:4}}>({pct}%)</span></span></div>
-    <div className="row" style={{gap:7}}><input type="range" min={0} max={c.total} value={mk} onChange={e=>so(c.id,parseInt(e.target.value),c.total)} style={{flex:1,accentColor:cl_.bar}}/><input type="number" min={0} max={c.total} value={mk} onChange={e=>so(c.id,parseInt(e.target.value)||0,c.total)} style={{width:45,padding:"3px 5px",border:"1px solid #ddd",borderRadius:5,fontSize:11,textAlign:"center"}}/>{ip?<button onClick={()=>ro(c.id)} style={{fontSize:10,padding:"2px 6px",borderRadius:8,border:`1px solid ${cl_.sw}`,background:cl_.bg,color:cl_.tx,cursor:"pointer"}}>Unpin</button>:<button onClick={()=>so(c.id,mk,c.total)} style={{fontSize:10,padding:"2px 6px",borderRadius:8,border:"1px solid #ddd",background:"transparent",color:"#888",cursor:"pointer"}}>Pin</button>}</div></div>;
+    <div className="row" style={{gap:7}}><input type="range" min={0} max={c.total} value={mk} onChange={e=>so(c.id,parseInt(e.target.value),c.total)} style={{flex:1,accentColor:cl_.bar}}/><input type="number" min={0} max={c.total} value={mk} onChange={e=>{const v=parseInt(e.target.value);so(c.id,isNaN(v)?0:v,c.total);}} style={{width:45,padding:"3px 5px",border:"1px solid #ddd",borderRadius:5,fontSize:11,textAlign:"center"}}/>{ip?<button onClick={()=>ro(c.id)} style={{fontSize:10,padding:"2px 6px",borderRadius:8,border:`1px solid ${cl_.sw}`,background:cl_.bg,color:cl_.tx,cursor:"pointer"}}>Unpin</button>:<button onClick={()=>so(c.id,mk,c.total)} style={{fontSize:10,padding:"2px 6px",borderRadius:8,border:"1px solid #ddd",background:"transparent",color:"#888",cursor:"pointer"}}>Pin</button>}</div></div>;
     })}
     <div className="rowsb" style={{marginTop:7,paddingTop:5,borderTop:"1px solid rgba(0,0,0,.07)",fontSize:11,color:"#888"}}><span>Target: {need}/{tot} ({tp}%)</span>{!ok&&pids.length>0&&<span style={{color:"#A32D2D"}}>⚠ Exceeds target</span>}</div>
   </div>;
@@ -496,7 +529,7 @@ function SumPage({data,setData}){
   <div className="ph"><div className="ptitle">Summative assessments</div>{subs.length>0&&<Btn ch="+ Add scores" onClick={()=>of(null,"wa1",false)} p={1}/>}</div>
   {sf&&<Panel title={ew?`Edit ${ew.toUpperCase()} — ${data.subjects[fsj]?.name||""}` :"Record scores"} onCancel={()=>{setSf(false);setEw(null);}} onSave={save} sl={ew?"Update":"Save"} ch={<>
     {!ew?<><Fl label="Subject" ch={<Sel val={fsj} set={v=>{setFsj(v);setSc({});}} opts={subs.map(s=>({v:s.id,l:s.name}))}/>}/><Fl label="Assessment" ch={<Sel val={fwa} set={v=>{setFwa(v);setSc({});}} opts={[{v:"wa1",l:"WA1 (Sem 1)"},{v:"wa2",l:"WA2 (Sem 2)"}]}/>}/></>:<div style={{background:"#f5f5f5",padding:"8px 10px",borderRadius:7,marginBottom:10,fontSize:12}}>Editing: <strong>{data.subjects[fsj]?.name}</strong> — <strong>{fwa.toUpperCase()}</strong></div>}
-    <div className="secdiv"><div className="slabel">Component scores</div>{fcs.length?fcs.map(c=><Fl key={c.id} label={`${c.name} (out of ${c.total})`} ch={<input type="number" value={sc[c.id]??""} min={0} max={c.total} onChange={e=>setSc(p=>({...p,[c.id]:parseFloat(e.target.value)}))} className="inp"/>}/>):<div className="muted" style={{padding:"4px 0 8px"}}>No components set — edit subject first.</div>}</div>
+    <div className="secdiv"><div className="slabel">Component scores</div>{fcs.length?fcs.map(c=><Fl key={c.id} label={`${c.name} (out of ${c.total})`} ch={<input type="number" value={sc[c.id]??""} min={0} max={c.total} onChange={e=>{const v=parseFloat(e.target.value);setSc(p=>{const n={...p};if(isNaN(v)||e.target.value===""){ delete n[c.id];}else{n[c.id]=v;}return n;});}} className="inp"/>}/>):<div className="muted" style={{padding:"4px 0 8px"}}>No components set — edit subject first.</div>}</div>
     <div className="secdiv"><div className="slabel">📎 Attach files</div>
       {ew&&(()=>{const oi=((data.scores[data.year+"_"+fsj]||{})[fwa]?.pdfIds)||[];const ki=oi.filter(id=>!ri.includes(id));return ki.length>0&&<div style={{marginBottom:8}}>{ki.map(id=>{const d=data.docs[id];if(!d)return null;return <div key={id} className="row" style={{padding:"5px 8px",background:"#FFF8F0",border:"1px solid #FAC775",borderRadius:6,marginBottom:4,gap:7}}><span>📄</span><span className="flex1" style={{fontSize:11,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{d.name}</span><Btn ch="✕ Remove" onClick={()=>setRi(p=>[...p,id])} d={1} sm={1}/></div>;})}</div>;})()}
       <UP/>{pf.map(f=><div key={f.id} className="row" style={{padding:"5px 8px",background:"#EAF3DE",border:"1px solid #C0DD97",borderRadius:6,marginBottom:4,gap:7}}><span>✅</span><span className="flex1" style={{fontSize:11,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{f.name}</span><Btn ch="✕" onClick={()=>{dl(f.id).catch(()=>{});setPf(p=>p.filter(x=>x.id!==f.id));}} d={1} sm={1}/></div>)}
@@ -591,7 +624,7 @@ function EnPage({data,setData}){
   const [mlForm,setMlForm]=useState(null);/* actId being logged */
   const [mlItemId,setMlItemId]=useState(null);/* checklist item being logged/edited */
   const [mlDate,setMlDate]=useState(new Date().toISOString().slice(0,10));
-  const [mlRating,setMlRating]=useState(3);const [mlNote,setMlNote]=useState("");const [mlType,setMlType]=useState("completed");
+  const [mlRating,setMlRating]=useState(3);const [mlNote,setMlNote]=useState("");const [mlType,setMlType]=useState("completed");const [mlEditId,setMlEditId]=useState(null);
   const acts=(data.enrichment||[]).filter(a=>a.year===data.year&&a.isActivity);
   const FREQS=["Daily","Weekly","Fortnightly","Monthly","Ad-hoc"];
   const openActForm=(act)=>{
@@ -627,28 +660,26 @@ function EnPage({data,setData}){
   const addCheckItem=()=>{if(!newItem.trim())return;setFItems(p=>[...p,{id:uid(),name:newItem.trim()}]);setNewItem("");};
   const removeCheckItem=id=>setFItems(p=>p.filter(x=>x.id!==id));
   /* drag-to-reorder checklist */
-  const dragItem=React.useRef(null);const dragOver=React.useRef(null);
-  const onDragStart=i=>{dragItem.current=i;};
-  const onDragEnter=i=>{dragOver.current=i;};
-  const onDragEnd=()=>{
-    const items=[...fItems];const from=dragItem.current,to=dragOver.current;
-    if(from===null||to===null||from===to){dragItem.current=null;dragOver.current=null;return;}
-    const [moved]=items.splice(from,1);items.splice(to,0,moved);
-    setFItems(items);dragItem.current=null;dragOver.current=null;
-  };
+  const moveItem=(i,dir)=>{const items=[...fItems];const j=i+dir;if(j<0||j>=items.length)return;[items[i],items[j]]=[items[j],items[i]];setFItems(items);};
   /* milestone logging */
   const openMilestone=(actId,itemId,existingMl)=>{
     setMlForm(actId);setMlItemId(itemId);
-    if(existingMl){setMlDate(existingMl.date);setMlRating(existingMl.rating||3);setMlNote(existingMl.note||"");setMlType(existingMl.type||"completed");}
-    else{setMlDate(new Date().toISOString().slice(0,10));setMlRating(3);setMlNote("");setMlType("completed");}
+    if(existingMl){setMlDate(existingMl.date);setMlRating(existingMl.rating||3);setMlNote(existingMl.note||"");setMlType(existingMl.type||"completed");setMlEditId(existingMl.id);}
+    else{setMlDate(new Date().toISOString().slice(0,10));setMlRating(3);setMlNote("");setMlType("completed");setMlEditId(null);}
   };
   const saveMilestone=()=>{
     const act=(data.enrichment||[]).find(a=>a.id===mlForm);if(!act)return;
-    const ml={id:uid(),itemId:mlItemId,date:mlDate,rating:mlRating,note:mlNote.trim(),type:mlType};
-    /* keep only one "completed" per item; allow multiple progress/review entries */
-    const milestones=mlType==="completed"
-      ?[...(act.milestones||[]).filter(m=>!(m.itemId===mlItemId&&m.type==="completed")),ml]
-      :[...(act.milestones||[]),ml];
+    const ml={id:mlEditId||uid(),itemId:mlItemId,date:mlDate,rating:mlRating,note:mlNote.trim(),type:mlType};
+    let milestones;
+    if(mlEditId){
+      /* update existing milestone in place */
+      milestones=(act.milestones||[]).map(m=>m.id===mlEditId?ml:m);
+    } else {
+      /* new milestone: keep only one "completed" per item; allow multiple progress/review */
+      milestones=mlType==="completed"
+        ?[...(act.milestones||[]).filter(m=>!(m.itemId===mlItemId&&m.type==="completed")),ml]
+        :[...(act.milestones||[]),ml];
+    }
     const updAct={...act,milestones};
     /* update skill subskill rating */
     let skills=[...(data.skills||[])];
@@ -662,7 +693,7 @@ function EnPage({data,setData}){
       }
     }
     const up={...data,enrichment:(data.enrichment||[]).map(a=>a.id===mlForm?updAct:a),skills};
-    setData(up);sd(up);setMlForm(null);setMlItemId(null);
+    setData(up);sd(up);setMlForm(null);setMlItemId(null);setMlEditId(null);
   };
   const getLatestMl=(act,itemId)=>(act.milestones||[]).filter(m=>m.itemId===itemId).sort((a,b)=>b.date.localeCompare(a.date))[0]||null;
   const ratingColor=r=>r>=4?"#0F6E56":r===3?"#BA7517":"#A32D2D";
@@ -684,8 +715,11 @@ function EnPage({data,setData}){
         <UPact/>
         <label style={{display:"inline-flex",alignItems:"center",gap:6,padding:"5px 12px",borderRadius:7,border:"1px solid #ddd",fontSize:12,cursor:"pointer",marginBottom:10}}>+ Add file(s)<input type="file" accept=".pdf,image/*" multiple onChange={e=>{hActFile(e.target.files);e.target.value="";}} style={{display:"none"}}/></label>
         <div className="slabel">Checklist items</div>
-        {fItems.map((it,i)=><div key={it.id} draggable onDragStart={()=>onDragStart(i)} onDragEnter={()=>onDragEnter(i)} onDragEnd={onDragEnd} onDragOver={e=>e.preventDefault()} className="row" style={{marginBottom:5,gap:5,background:"#fafafa",borderRadius:7,padding:"4px 6px",border:"1px solid #eee",cursor:"grab",userSelect:"none"}}>
-          <span style={{fontSize:14,color:"#bbb",flexShrink:0,cursor:"grab"}}>⠿</span>
+        {fItems.map((it,i)=><div key={it.id} className="row" style={{marginBottom:5,gap:5,background:"#fafafa",borderRadius:7,padding:"5px 8px",border:"1px solid #eee"}}>
+          <div style={{display:"flex",flexDirection:"column",gap:2,flexShrink:0}}>
+            <button onClick={()=>moveItem(i,-1)} disabled={i===0} style={{fontSize:11,lineHeight:1,padding:"2px 6px",border:"1px solid #ddd",borderRadius:4,background:i===0?"#f5f5f5":"#fff",color:i===0?"#ccc":"#555",cursor:i===0?"default":"pointer"}}>▲</button>
+            <button onClick={()=>moveItem(i,1)} disabled={i===fItems.length-1} style={{fontSize:11,lineHeight:1,padding:"2px 6px",border:"1px solid #ddd",borderRadius:4,background:i===fItems.length-1?"#f5f5f5":"#fff",color:i===fItems.length-1?"#ccc":"#555",cursor:i===fItems.length-1?"default":"pointer"}}>▼</button>
+          </div>
           <span style={{flex:1,fontSize:12}}>{it.name}</span>
           <Btn ch="✕" onClick={()=>removeCheckItem(it.id)} d={1} sm={1}/>
         </div>)}
@@ -696,7 +730,7 @@ function EnPage({data,setData}){
         </div>
       </div>
     </>}/>}
-    {mlForm&&<Panel title="Log milestone" onCancel={()=>{setMlForm(null);setMlItemId(null);}} onSave={saveMilestone} sl="Save" ch={<>
+    {mlForm&&<Panel title="Log milestone" onCancel={()=>{setMlForm(null);setMlItemId(null);setMlEditId(null);}} onSave={saveMilestone} sl="Save" ch={<>
       <div style={{background:"#f5f5f5",padding:"8px 10px",borderRadius:7,marginBottom:10,fontSize:12}}>
         {(()=>{const act=(data.enrichment||[]).find(a=>a.id===mlForm);const item=act?.items?.find(x=>x.id===mlItemId);return <><strong>{act?.name}</strong> — {item?.name}</>;})()}
       </div>
@@ -902,6 +936,150 @@ function AchCard({item,icon,cl_,sub,onEdit,onDel,onPrev,fids}){
     {open&&<div className="ab">{item.description&&<div style={{fontSize:12,color:"#444",lineHeight:1.6,marginBottom:fids.length?12:0,whiteSpace:"pre-wrap"}}>{item.description}</div>}{fids.length>0&&<div style={{display:"flex",flexWrap:"wrap"}}>{fids.map(fid=>{const m=item.fileMeta?.[fid]||{};return <FThumb key={fid} fid={fid} fn={m.name} ft={m.type} onPrev={onPrev} onRm={null}/>;})}</div>}</div>}
   </div>;
 }
+/* ── Report Book ── */
+function getGrade(score,grading){
+  if(score===null||score===undefined)return null;
+  const bands=(grading||DEFAULT_GRADING).slice().sort((a,b)=>b.min-a.min);
+  return bands.find(g=>score>=g.min&&score<=g.max)||null;
+}
+function ReportBookPage({data,setData}){
+  const subs=Object.values(data.subjects||{}).filter(s=>s.year===data.year);
+  const grading=data.grading||DEFAULT_GRADING;
+  const rbs=(data.reportBooks||[]).filter(r=>r.year===data.year);
+  const [showUpload,setShowUpload]=useState(false);
+  const [rbLabel,setRbLabel]=useState("");
+  const [rbTerm,setRbTerm]=useState("SA1");
+  const [rbFile,setRbFile]=useState(null);
+  const [uploading,setUploading]=useState(false);
+  const [prev,setPrev]=useState(null);
+  const [editRbId,setEditRbId]=useState(null);
+
+  const TERMS=["SA1","SA2","Mid-year","End-year","Other"];
+
+  const handleFile=e=>{const f=e.target.files[0];if(!f)return;setUploading(true);const r=new FileReader();r.onload=ev=>{const fid=uid();sv(fid,f.name,f.type,ev.target.result).catch(()=>{});setRbFile({id:fid,name:f.name,type:f.type});setUploading(false);};r.readAsDataURL(f);e.target.value="";};
+
+  const saveRb=()=>{
+    const iid=editRbId||uid();
+    const ex=rbs.find(r=>r.id===iid);
+    const item={id:iid,year:data.year,label:rbLabel.trim()||rbTerm,term:rbTerm,
+      fileId:rbFile?rbFile.id:(ex?.fileId||null),
+      fileName:rbFile?rbFile.name:(ex?.fileName||null),
+      fileType:rbFile?rbFile.type:(ex?.fileType||null),
+      date:ex?.date||new Date().toISOString()};
+    if(rbFile&&ex?.fileId&&ex.fileId!==rbFile.id)dl(ex.fileId).catch(()=>{});
+    const newRbs=editRbId
+      ?(data.reportBooks||[]).map(r=>r.id===editRbId?item:r)
+      :[...(data.reportBooks||[]),item];
+    const up={...data,reportBooks:newRbs};setData(up);sd(up);
+    setShowUpload(false);setEditRbId(null);setRbFile(null);setRbLabel("");setRbTerm("SA1");
+  };
+  const delRb=id=>{if(!confirm("Remove this report book?"))return;const rb=(data.reportBooks||[]).find(r=>r.id===id);if(rb?.fileId)dl(rb.fileId).catch(()=>{});const up={...data,reportBooks:(data.reportBooks||[]).filter(r=>r.id!==id)};setData(up);sd(up);};
+  const openEdit=rb=>{setEditRbId(rb.id);setRbLabel(rb.label||"");setRbTerm(rb.term||"SA1");setRbFile(null);setShowUpload(true);};
+
+  /* Compute scores for every subject */
+  const subScores=subs.map(sub=>{
+    const e=data.scores?.[data.year+"_"+sub.id]||{};
+    const ov=cov(sub,e);
+    const wa1=cwa(sub,"wa1",e);
+    const wa2=cwa(sub,"wa2",e);
+    return {sub,ov,wa1,wa2,grade:getGrade(ov,grading)};
+  });
+  const hasScores=subScores.some(s=>s.ov!==null||s.wa1!==null||s.wa2!==null);
+
+  return <div>{prev&&<FileModal doc={prev} onClose={()=>setPrev(null)}/>}
+  <div className="ph"><div className="ptitle">📖 Report Book</div>
+    <Btn ch="+ Add report" onClick={()=>{setShowUpload(true);setEditRbId(null);setRbLabel("");setRbTerm("SA1");setRbFile(null);}} p={1}/>
+  </div>
+
+  {/* Grade summary card */}
+  <div className="card" style={{marginBottom:12}}>
+    <div className="ctitle">Grade summary — {data.year}</div>
+    {!subs.length?<div style={{fontSize:12,color:"#888"}}>No subjects configured for {data.year}. Add subjects first.</div>
+    :!hasScores?<div style={{fontSize:12,color:"#888"}}>No scores entered yet. Enter WA scores in Summative to see grades here.</div>
+    :<>
+      {/* Grading legend strip */}
+      <div style={{display:"flex",flexWrap:"wrap",gap:4,marginBottom:12}}>
+        {grading.slice().sort((a,b)=>b.min-a.min).map(g=><span key={g.id} style={{fontSize:10,padding:"2px 7px",borderRadius:10,background:g.color+"22",border:`1px solid ${g.color}55`,color:g.color,fontWeight:600}}>{g.label} ({g.min}–{g.max}%)</span>)}
+      </div>
+      {/* Subject rows */}
+      <div style={{overflowX:"auto"}}>
+        <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+          <thead>
+            <tr style={{borderBottom:"2px solid #f0f0f0"}}>
+              <th style={{textAlign:"left",padding:"5px 6px",fontWeight:600,color:"#555"}}>Subject</th>
+              <th style={{textAlign:"center",padding:"5px 6px",fontWeight:600,color:"#555"}}>WA1</th>
+              <th style={{textAlign:"center",padding:"5px 6px",fontWeight:600,color:"#555"}}>WA2</th>
+              <th style={{textAlign:"center",padding:"5px 6px",fontWeight:600,color:"#555"}}>Overall</th>
+              <th style={{textAlign:"center",padding:"5px 6px",fontWeight:600,color:"#555"}}>Grade</th>
+            </tr>
+          </thead>
+          <tbody>
+            {subScores.map(({sub,ov,wa1,wa2,grade},i)=>{
+              const cl_=cc(sub.color);
+              return <tr key={sub.id} style={{borderBottom:"1px solid #f5f5f5",background:i%2===0?"#fafafa":"#fff"}}>
+                <td style={{padding:"7px 6px"}}>
+                  <div style={{display:"flex",alignItems:"center",gap:6}}>
+                    <div style={{width:10,height:10,borderRadius:"50%",background:cl_.sw,flexShrink:0}}/>
+                    <span style={{fontWeight:500}}>{sub.name}</span>
+                  </div>
+                </td>
+                <td style={{textAlign:"center",padding:"7px 6px",color:wa1!==null?"#333":"#ccc"}}>{wa1!==null?wa1+"%":"—"}</td>
+                <td style={{textAlign:"center",padding:"7px 6px",color:wa2!==null?"#333":"#ccc"}}>{wa2!==null?wa2+"%":"—"}</td>
+                <td style={{textAlign:"center",padding:"7px 6px",fontWeight:600,color:ov!==null?"#333":"#ccc"}}>{ov!==null?ov+"%":"—"}</td>
+                <td style={{textAlign:"center",padding:"7px 6px"}}>
+                  {grade
+                    ?<span style={{display:"inline-block",padding:"2px 9px",borderRadius:10,background:grade.color+"22",border:`1px solid ${grade.color}55`,color:grade.color,fontWeight:700,fontSize:11}}>{grade.label}</span>
+                    :<span style={{color:"#ccc",fontSize:11}}>—</span>}
+                </td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div style={{fontSize:10,color:"#aaa",marginTop:8}}>Grades shown are based on overall score. Edit grading bands in Settings → Grading system.</div>
+    </>}
+  </div>
+
+  {/* Report book uploads */}
+  <div className="card">
+    <div className="ctitle">Report book files</div>
+    {showUpload&&<div style={{background:"#F7F9FB",border:"1px solid #E0E8F0",borderRadius:9,padding:13,marginBottom:12}}>
+      <div style={{fontWeight:600,fontSize:13,marginBottom:10}}>{editRbId?"Edit report book":"Add report book"}</div>
+      <Fl label="Label" ch={<Inp val={rbLabel} set={setRbLabel} ph="e.g. SA1 2024, Mid-year Report"/>}/>
+      <Fl label="Term" ch={<select value={rbTerm} onChange={e=>setRbTerm(e.target.value)} className="inp">{TERMS.map(t=><option key={t} value={t}>{t}</option>)}</select>}/>
+      {editRbId&&(()=>{const ex=rbs.find(r=>r.id===editRbId);return ex?.fileId&&!rbFile&&<div className="row" style={{padding:"6px 9px",background:"#EAF3DE",border:"1px solid #C0DD97",borderRadius:7,marginBottom:8,gap:7}}><span>✅</span><span className="flex1" style={{fontSize:11,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ex.fileName}</span><span className="muted">current file</span></div>;})()}
+      <Fl label={rbFile?"File selected":"Upload file (PDF or image)"} ch={
+        <label style={{display:"block",padding:"7px 12px",borderRadius:7,border:"1px dashed #aaa",textAlign:"center",cursor:"pointer",fontSize:12,color:rbFile?"#1A7F3C":"#555"}}>
+          {uploading?"⏳ Uploading…":rbFile?("✅ "+rbFile.name):"📎 Tap to choose file"}
+          <input type="file" accept=".pdf,image/*" onChange={handleFile} style={{display:"none"}}/>
+        </label>}/>
+      <div className="row" style={{gap:8,marginTop:4}}>
+        <Btn ch={editRbId?"Update":"Save"} onClick={saveRb} p={1}/>
+        <Btn ch="Cancel" onClick={()=>{setShowUpload(false);setEditRbId(null);setRbFile(null);}}/>
+      </div>
+    </div>}
+    {!rbs.length?<div style={{fontSize:12,color:"#888"}}>No report book files uploaded for {data.year} yet.</div>
+    :rbs.map(rb=><RbRow key={rb.id} rb={rb} onPrev={setPrev} onEdit={()=>openEdit(rb)} onDel={()=>delRb(rb.id)}/>)}
+  </div>
+  </div>;
+}
+function RbRow({rb,onPrev,onEdit,onDel}){
+  const [fd,setFd]=useState(null);
+  const isI=rb.fileType?.startsWith("image/");
+  useEffect(()=>{if(rb.fileId)gt(rb.fileId).then(r=>{if(r?.data)setFd(r.data);}).catch(()=>{});},[rb.fileId]);
+  return <div style={{display:"flex",alignItems:"center",gap:9,padding:"9px 0",borderBottom:"1px solid #f5f5f5"}}>
+    <div onClick={()=>fd&&onPrev({id:rb.fileId,name:rb.fileName,type:rb.fileType,data:fd})} style={{width:40,height:40,borderRadius:7,overflow:"hidden",flexShrink:0,background:isI?"#eee":"#FCEBEB",display:"flex",alignItems:"center",justifyContent:"center",cursor:fd?"pointer":"default",border:"1px solid #eee"}}>
+      {isI&&fd?<img src={fd} alt={rb.fileName} style={{width:"100%",height:"100%",objectFit:"cover"}}/>:<span style={{fontSize:20}}>{fd?"📄":"⏳"}</span>}
+    </div>
+    <div style={{flex:1,minWidth:0}}>
+      <div style={{fontWeight:500,fontSize:12,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",cursor:fd?"pointer":"default",color:fd?"#185FA5":"#333",textDecoration:fd?"underline":"none"}} onClick={()=>fd&&onPrev({id:rb.fileId,name:rb.fileName,type:rb.fileType,data:fd})}>{rb.label||rb.term}</div>
+      <div style={{fontSize:10,color:"#888"}}>{rb.term} · {rb.year||""} · {rb.fileName||"No file"}</div>
+    </div>
+    {fd&&rb.fileId&&<a href={fd} download={rb.fileName} style={{padding:"3px 8px",borderRadius:7,border:"1px solid #ddd",fontSize:11,color:"inherit",textDecoration:"none"}}>⬇</a>}
+    <Btn ch="✏️" onClick={onEdit} sm={1}/>
+    <Btn ch="🗑" onClick={onDel} d={1} sm={1}/>
+  </div>;
+}
 function DocsPage({data,setData}){
   const all=Object.values(data.docs||{}).filter(d=>d.year===data.year);const subs=Object.values(data.subjects||{}).filter(s=>s.year===data.year);
   const [ei,setEi]=useState(null);const [en,setEn]=useState("");const [prev,setPrev]=useState(null);const [sr,setSr]=useState("");const [sf2,setSf2]=useState("all");
@@ -927,10 +1105,60 @@ function DRow({d,onPrev,onRn,onDel}){
   useEffect(()=>{gt(d.id).then(r=>{if(r?.data)setFd(r.data);}).catch(()=>{});},[d.id]);
   return <div className="row" style={{gap:9}}>{isI&&fd?<img src={fd} alt={d.name} onClick={()=>onPrev({...d,data:fd})} style={{width:40,height:40,objectFit:"cover",borderRadius:6,cursor:"pointer",border:"1px solid #eee",flexShrink:0}}/>:<div onClick={()=>onPrev({...d,data:fd})} style={{width:40,height:40,background:"#FCEBEB",borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",color:"#A32D2D",flexShrink:0,fontSize:20,cursor:"pointer"}}>{fd?"📄":"⏳"}</div>}<div className="flex1"><div onClick={()=>onPrev({...d,data:fd})} style={{fontSize:12,fontWeight:500,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",cursor:"pointer",color:"#185FA5",textDecoration:"underline"}}>{d.name}</div><div style={{fontSize:10,color:"#888"}}>{new Date(d.date).toLocaleDateString()}{d.tag?" · "+d.tag:""}</div></div>{fd&&<a href={fd} download={d.name} style={{padding:"3px 8px",borderRadius:7,border:"1px solid #ddd",fontSize:11,color:"inherit",textDecoration:"none"}}>⬇</a>}<Btn ch="✏️" onClick={onRn} sm={1}/><Btn ch="🗑" onClick={onDel} d={1} sm={1}/></div>;
 }
+function GradingEditor({data,setData}){
+  const grading=(data.grading||DEFAULT_GRADING).slice().sort((a,b)=>b.min-a.min);
+  const save=g=>{const up={...data,grading:g};setData(up);sd(up);};
+  const upd=(id,field,val)=>{save(grading.map(g=>g.id===id?{...g,[field]:val}:g));};
+  const del=id=>{if(grading.length<=1){alert("Need at least one grade band.");return;}save(grading.filter(g=>g.id!==id));};
+  const add=()=>{save([...grading,{id:uid(),label:"New",min:0,max:0,color:"#607D8B"}]);};
+  const reset=()=>{if(!confirm("Reset to default PSLE AL grading?"))return;save([...DEFAULT_GRADING]);};
+  const COLORS=["#1A7F3C","#4CAF50","#8BC34A","#FFC107","#FF9800","#FF5722","#E53935","#B71C1C","#607D8B","#9C27B0","#2196F3","#00BCD4"];
+  return <div className="card">
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+      <div className="ctitle" style={{margin:0}}>Grading system</div>
+      <div style={{display:"flex",gap:6}}>
+        <Btn ch="Reset to AL" onClick={reset} sm={1}/>
+        <Btn ch="+ Add band" onClick={add} p={1} sm={1}/>
+      </div>
+    </div>
+    <div style={{fontSize:11,color:"#888",marginBottom:10}}>Define grade bands used in the Report Book tab. Bands are matched by overall percentage score.</div>
+    {grading.map(g=><div key={g.id} style={{background:"#FAFAFA",border:"1px solid #EEE",borderRadius:8,padding:"9px 10px",marginBottom:7}}>
+      <div style={{display:"flex",gap:7,alignItems:"center",flexWrap:"wrap"}}>
+        {/* colour swatch picker */}
+        <div style={{position:"relative"}}>
+          <div style={{width:24,height:24,borderRadius:6,background:g.color,border:"1px solid #ccc",cursor:"pointer",flexShrink:0}} onClick={e=>{e.currentTarget.nextSibling.style.display=e.currentTarget.nextSibling.style.display==="flex"?"none":"flex";}}/>
+          <div style={{display:"none",position:"absolute",top:28,left:0,background:"#fff",border:"1px solid #ddd",borderRadius:8,padding:7,zIndex:50,flexWrap:"wrap",gap:5,width:160,boxShadow:"0 3px 10px rgba(0,0,0,.13)"}}>
+            {COLORS.map(c=><div key={c} onClick={()=>upd(g.id,"color",c)} style={{width:20,height:20,borderRadius:5,background:c,cursor:"pointer",border:g.color===c?"2px solid #333":"2px solid transparent"}}/>)}
+          </div>
+        </div>
+        {/* label */}
+        <input value={g.label} onChange={e=>upd(g.id,"label",e.target.value)} style={{width:70,padding:"4px 7px",border:"1px solid #ddd",borderRadius:6,fontSize:12,fontWeight:600}} placeholder="Label"/>
+        {/* min */}
+        <div style={{display:"flex",alignItems:"center",gap:3,fontSize:11,color:"#666"}}>
+          <span>Min</span>
+          <input type="number" min={0} max={100} value={g.min} onChange={e=>upd(g.id,"min",Math.max(0,Math.min(100,parseInt(e.target.value)||0)))} style={{width:50,padding:"4px 7px",border:"1px solid #ddd",borderRadius:6,fontSize:12,textAlign:"center"}}/>
+          <span>%</span>
+        </div>
+        {/* max */}
+        <div style={{display:"flex",alignItems:"center",gap:3,fontSize:11,color:"#666"}}>
+          <span>Max</span>
+          <input type="number" min={0} max={100} value={g.max} onChange={e=>upd(g.id,"max",Math.max(0,Math.min(100,parseInt(e.target.value)||0)))} style={{width:50,padding:"4px 7px",border:"1px solid #ddd",borderRadius:6,fontSize:12,textAlign:"center"}}/>
+          <span>%</span>
+        </div>
+        <div style={{marginLeft:"auto"}}><Btn ch="🗑" onClick={()=>del(g.id)} d={1} sm={1}/></div>
+      </div>
+      {/* preview badge */}
+      <div style={{marginTop:7}}>
+        <span style={{display:"inline-block",padding:"2px 9px",borderRadius:10,background:g.color+"22",border:`1px solid ${g.color}55`,color:g.color,fontWeight:700,fontSize:11}}>{g.label}</span>
+        <span style={{fontSize:10,color:"#aaa",marginLeft:7}}>{g.min}% – {g.max}%</span>
+      </div>
+    </div>)}
+  </div>;
+}
 function SetPage({data,setData}){
   const [exp,setExp]=useState(false);const [imp,setImp]=useState(false);
-  const ex=async()=>{setExp(true);try{const fs=await ga();const b=new Blob([JSON.stringify({...data,_files:fs},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=`tracker_${(data.childName||"data").replace(/\s+/g,"_")}_${new Date().toISOString().slice(0,10)}.json`;a.click();}catch(e){alert("Export failed: "+e.message);}setExp(false);};
-  const im=e=>{const f=e.target.files[0];if(!f)return;setImp(true);const r=new FileReader();r.onload=async ev=>{try{const p=JSON.parse(ev.target.result);const{_files,...ad}=p;if(_files?.length){await ca();for(const fi of _files)await sv(fi.id,fi.name,fi.type,fi.data);}const nd={...DF,...ad};setData(nd);sd(nd);}catch(err){alert("Invalid file.");}setImp(false);};r.readAsText(f);e.target.value="";};
+  const ex=async()=>{setExp(true);try{const fs=await ga();const b=new Blob([JSON.stringify({...data,_appVersion:APP_VERSION,_exportedAt:new Date().toISOString(),_files:fs},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=`tracker_${(data.childName||"data").replace(/\s+/g,"_")}_${new Date().toISOString().slice(0,10)}.json`;a.click();}catch(e){alert("Export failed: "+e.message);}setExp(false);};
+  const im=e=>{const f=e.target.files[0];if(!f)return;setImp(true);const r=new FileReader();r.onload=async ev=>{try{const p=JSON.parse(ev.target.result);const{_files,...ad}=p;if(_files?.length){await ca();for(const fi of _files)await sv(fi.id,fi.name,fi.type,fi.data);}const nd=migrateData(ad);setData(nd);sd(nd);}catch(err){alert("Invalid file.");}setImp(false);};r.readAsText(f);e.target.value="";};
   const ra=async()=>{if(!confirm("Delete ALL data?"))return;await ca().catch(()=>{});localStorage.removeItem("av5");setData({...DF});sd({...DF});};
   return <div><div className="ptitle" style={{marginBottom:14}}>Settings</div>
   <div className="card"><div className="ctitle">Profile</div>
@@ -940,6 +1168,7 @@ function SetPage({data,setData}){
   <div className="card"><div className="ctitle">Skill rating scale</div>
     {(data.scale||DS).map((l,i)=><div key={i} className="row" style={{marginBottom:6}}><span style={{fontSize:14,color:"#BA7517",minWidth:70}}>{"★".repeat(i+1)}</span><input value={l} onChange={e=>{const sc=[...(data.scale||DS)];sc[i]=e.target.value;const u={...data,scale:sc};setData(u);sd(u);}} className="inp flex1"/></div>)}
   </div>
+  <GradingEditor data={data} setData={setData}/>
   <div className="card"><div className="ctitle">Data management</div>
     <div style={{fontSize:11,color:"#888",marginBottom:10}}>Backup includes all data and uploaded files.</div>
     <div className="row" style={{gap:8,flexWrap:"wrap"}}><Btn ch={exp?"⏳ Exporting…":"⬇ Export backup"} onClick={ex} p={1}/>
@@ -951,15 +1180,13 @@ function TimetablePage({data,setData}){
   const tts=(data.timetables||[]).filter(t=>t.year===data.year);
   const [showForm,setShowForm]=useState(false);const [editId,setEditId]=useState(null);
   const [fLabel,setFLabel]=useState("");const [fNote,setFNote]=useState("");const [fFile,setFFile]=useState(null);
-  const [uploading,setUploading]=useState(false);const [prev,setPrev]=useState(null);
-  const [dragIdx,setDragIdx]=useState(null);const [overIdx,setOverIdx]=useState(null);
+  const [uploading,setUploading]=useState(false);const [prev,setPrev]=useState(null);/* drag removed — using ▲▼ buttons */
   const open0=()=>{setEditId(null);setFLabel("");setFNote("");setFFile(null);setShowForm(true);};
   const openEdit=t=>{setEditId(t.id);setFLabel(t.label);setFNote(t.note||"");setFFile(null);setShowForm(true);};
   const handleFile=e=>{const f=e.target.files[0];if(!f)return;setUploading(true);const r=new FileReader();r.onload=ev=>{const fid=uid();sv(fid,f.name,f.type,ev.target.result).catch(()=>{});setFFile({id:fid,name:f.name,type:f.type});setUploading(false);};r.readAsDataURL(f);e.target.value="";};
   const save=()=>{if(!fLabel.trim())return;const iid=editId||uid();const ex=tts.find(t=>t.id===iid);const item={id:iid,year:data.year,label:fLabel.trim(),note:fNote.trim(),fileId:fFile?fFile.id:(ex?.fileId||null),fileName:fFile?fFile.name:(ex?.fileName||null),fileType:fFile?fFile.type:(ex?.fileType||null)};if(fFile&&ex?.fileId&&ex.fileId!==fFile.id)dl(ex.fileId).catch(()=>{});const newTTs=editId?(data.timetables||[]).map(t=>t.id===editId?item:t):[...(data.timetables||[]),item];const up={...data,timetables:newTTs};setData(up);sd(up);setShowForm(false);setEditId(null);};
   const del=id=>{if(!confirm("Delete timetable?"))return;const t=tts.find(x=>x.id===id);if(t?.fileId)dl(t.fileId).catch(()=>{});const up={...data,timetables:(data.timetables||[]).filter(x=>x.id!==id)};setData(up);sd(up);};
-  const onDragStart=i=>setDragIdx(i);const onDragOver=(e,i)=>{e.preventDefault();setOverIdx(i);};
-  const onDrop=()=>{if(dragIdx===null||overIdx===null||dragIdx===overIdx){setDragIdx(null);setOverIdx(null);return;}const arr=[...tts];const [moved]=arr.splice(dragIdx,1);arr.splice(overIdx,0,moved);const others=(data.timetables||[]).filter(t=>t.year!==data.year);const up={...data,timetables:[...others,...arr]};setData(up);sd(up);setDragIdx(null);setOverIdx(null);};
+  const moveTT=(i,dir)=>{const arr=[...tts];const j=i+dir;if(j<0||j>=arr.length)return;[arr[i],arr[j]]=[arr[j],arr[i]];const others=(data.timetables||[]).filter(t=>t.year!==data.year);const up={...data,timetables:[...others,...arr]};setData(up);sd(up);};
   return <div>{prev&&<FileModal doc={prev} onClose={()=>setPrev(null)}/>}
   <div className="ph"><div className="ptitle">📅 Timetable</div><Btn ch="+ Add timetable" onClick={open0} p={1}/></div>
   {showForm&&<Panel title={editId?"Edit timetable":"Add timetable"} onCancel={()=>{setShowForm(false);setEditId(null);}} onSave={save} sl={editId?"Update":"Save"} ch={<>
@@ -973,37 +1200,96 @@ function TimetablePage({data,setData}){
       <label style={{display:"inline-flex",alignItems:"center",gap:6,padding:"7px 14px",borderRadius:7,border:"1px solid #ddd",fontSize:12,cursor:"pointer"}}>{fFile?"🔄 Replace file":"📁 Choose file"}<input type="file" accept=".pdf,image/*" onChange={handleFile} style={{display:"none"}}/></label>
     </div>
   </>}/>}
-  {!tts.length?<div className="empty"><div style={{fontSize:40,marginBottom:8}}>📅</div>No timetables for {data.year} yet.<br/><span style={{fontSize:11}}>Add your normal, exam, and post-exam timetables. Drag to reorder.</span></div>
-  :<div>{tts.map((t,i)=><TTCard key={t.id} t={t} idx={i} overIdx={overIdx} onDragStart={()=>onDragStart(i)} onDragOver={e=>onDragOver(e,i)} onDrop={onDrop} onEdit={()=>openEdit(t)} onDel={()=>del(t.id)} onPrev={setPrev}/>)}</div>}
+  {!tts.length?<div className="empty"><div style={{fontSize:40,marginBottom:8}}>📅</div>No timetables for {data.year} yet.<br/><span style={{fontSize:11}}>Add your normal, exam, and post-exam timetables.</span></div>
+  :<div>{tts.map((t,i)=><TTCard key={t.id} t={t} idx={i} total={tts.length} onMove={dir=>moveTT(i,dir)} onEdit={()=>openEdit(t)} onDel={()=>del(t.id)} onPrev={setPrev}/>)}</div>}
   </div>;
 }
-function TTCard({t,idx,overIdx,onDragStart,onDragOver,onDrop,onEdit,onDel,onPrev}){
+function TTCard({t,idx,total,onMove,onEdit,onDel,onPrev}){
   const [fd,setFd]=useState(null);
   useEffect(()=>{if(t.fileId)gt(t.fileId).then(r=>{if(r?.data)setFd(r.data);}).catch(()=>{});},[t.fileId]);
   const isImg=t.fileType?.startsWith("image/");const isPdf=t.fileType==="application/pdf"||t.fileName?.endsWith(".pdf");
-  return <div draggable onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-    style={{background:"#fff",border:`1px solid ${idx===overIdx?"#185FA5":"#e0e0e0"}`,borderRadius:10,marginBottom:10,overflow:"hidden",cursor:"grab",transition:"border-color .15s",boxShadow:idx===overIdx?"0 0 0 2px #B5D4F4":"none"}}>
-    {/* Card header */}
-    <div style={{padding:"11px 13px",display:"flex",alignItems:"center",gap:10}}>
-      <span style={{fontSize:20,flexShrink:0,cursor:"grab",color:"#bbb"}}>⠿</span>
-      <div className="flex1">
-        <div style={{fontSize:14,fontWeight:600}}>{t.label}</div>
-        {t.note&&<div style={{fontSize:11,color:"#888",marginTop:2}}>{t.note}</div>}
-      </div>
-      <div className="row" style={{gap:5}}>
+  const btnStyle=(dis)=>({fontSize:11,lineHeight:1,padding:"3px 7px",border:"1px solid #ddd",borderRadius:4,background:dis?"#f5f5f5":"#fff",color:dis?"#ccc":"#555",cursor:dis?"default":"pointer"});
+  return <div style={{background:"#fff",border:"1px solid #e0e0e0",borderRadius:10,marginBottom:10,overflow:"hidden"}}>
+    {/* Card header — label on top row, actions below */}
+    <div style={{padding:"11px 13px"}}>
+      <div style={{fontWeight:600,fontSize:14,marginBottom:2,wordBreak:"break-word"}}>{t.label}</div>
+      {t.note&&<div style={{fontSize:11,color:"#888",marginBottom:6}}>{t.note}</div>}
+      <div style={{display:"flex",alignItems:"center",gap:5,flexWrap:"wrap",marginTop:6}}>
+        <div style={{display:"flex",gap:3,flexShrink:0}}>
+          <button onClick={()=>onMove(-1)} disabled={idx===0} style={btnStyle(idx===0)}>▲</button>
+          <button onClick={()=>onMove(1)} disabled={idx===total-1} style={btnStyle(idx===total-1)}>▼</button>
+        </div>
         {t.fileId&&fd&&<Btn ch="👁 Preview" onClick={()=>onPrev({id:t.fileId,name:t.fileName,type:t.fileType,data:fd})} sm={1}/>}
         {t.fileId&&fd&&<a href={fd} download={t.fileName} style={{padding:"3px 8px",borderRadius:6,border:"1px solid #ddd",fontSize:11,color:"inherit",textDecoration:"none"}}>⬇</a>}
         <Btn ch="✏️" onClick={onEdit} sm={1}/><Btn ch="🗑" onClick={onDel} d={1} sm={1}/>
       </div>
     </div>
     {/* File preview strip */}
-    {t.fileId&&fd&&isImg&&<img src={fd} alt={t.label} onClick={()=>onPrev({id:t.fileId,name:t.fileName,type:t.fileType,data:fd})} style={{width:"100%",maxHeight:200,objectFit:"cover",display:"block",borderTop:"1px solid #eee",cursor:"pointer"}}/>}
+    {t.fileId&&fd&&isImg&&<div style={{borderTop:"1px solid #eee",background:"#fafafa"}}>
+      <img src={fd} alt={t.label} onClick={()=>onPrev({id:t.fileId,name:t.fileName,type:t.fileType,data:fd})} style={{width:"100%",maxHeight:320,objectFit:"contain",display:"block",cursor:"pointer"}}/>
+      <div style={{textAlign:"center",fontSize:10,color:"#aaa",padding:"4px 0 6px"}}>Tap to view full size</div>
+    </div>}
     {t.fileId&&fd&&isPdf&&<div onClick={()=>onPrev({id:t.fileId,name:t.fileName,type:t.fileType,data:fd})} style={{borderTop:"1px solid #eee",padding:"14px",background:"#FCEBEB",display:"flex",alignItems:"center",gap:10,cursor:"pointer"}}><span style={{fontSize:28}}>📄</span><div><div style={{fontSize:12,fontWeight:500,color:"#A32D2D"}}>{t.fileName}</div><div style={{fontSize:10,color:"#888"}}>Click to view PDF</div></div></div>}
     {t.fileId&&!fd&&<div style={{borderTop:"1px solid #eee",padding:10,textAlign:"center",fontSize:11,color:"#aaa"}}>⏳ Loading…</div>}
     {!t.fileId&&<div style={{borderTop:"1px solid #eee",padding:10,textAlign:"center",fontSize:11,color:"#aaa"}}>No file attached yet. Click ✏️ to add one.</div>}
   </div>;
 }
 const EVT_CATS=[{id:"exam",l:"Exam / Test",c:"#A32D2D",bg:"#FCEBEB"},{id:"holiday",l:"School Holiday",c:"#0F6E56",bg:"#EAF3DE"},{id:"event",l:"School Event",c:"#185FA5",bg:"#E6F1FB"},{id:"result",l:"Results Day",c:"#633806",bg:"#FAEEDA"},{id:"meeting",l:"Parent Meeting",c:"#534AB7",bg:"#EEEDFE"},{id:"other",l:"Other",c:"#5F5E5A",bg:"#F1EFE8"}];
+function PhotoStrip({photoIds,photoMeta,onPrev}){
+  const [idx,setIdx]=useState(0);
+  const [imgs,setImgs]=useState({});/* fid→dataUrl */
+  useEffect(()=>{
+    photoIds.forEach(fid=>{
+      gt(fid).then(r=>{if(r?.data)setImgs(p=>({...p,[fid]:r.data}));}).catch(()=>{});
+    });
+  },[photoIds.join(",")]);
+  if(!photoIds.length)return null;
+  const cur=photoIds[idx];
+  const curImg=imgs[cur];
+  const goLeft=e=>{e.stopPropagation();setIdx(i=>Math.max(0,i-1));};
+  const goRight=e=>{e.stopPropagation();setIdx(i=>Math.min(photoIds.length-1,i+1));};
+  return <div style={{marginTop:10}}>
+    <div style={{position:"relative",borderRadius:10,overflow:"hidden",background:"#f5f5f5",aspectRatio:"4/3",maxHeight:220,cursor:curImg?"pointer":"default"}}
+      onClick={()=>curImg&&onPrev({data:curImg,name:(photoMeta?.[cur]||{}).name,type:(photoMeta?.[cur]||{}).type})}>
+      {curImg
+        ?<img src={curImg} alt="" style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>
+        :<div style={{width:"100%",height:"100%",display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,color:"#ccc"}}>⏳</div>}
+      {/* left arrow */}
+      {idx>0&&<button onClick={goLeft} style={{position:"absolute",left:6,top:"50%",transform:"translateY(-50%)",background:"rgba(0,0,0,.45)",border:"none",borderRadius:"50%",width:30,height:30,color:"#fff",fontSize:16,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",lineHeight:1}}>‹</button>}
+      {/* right arrow */}
+      {idx<photoIds.length-1&&<button onClick={goRight} style={{position:"absolute",right:6,top:"50%",transform:"translateY(-50%)",background:"rgba(0,0,0,.45)",border:"none",borderRadius:"50%",width:30,height:30,color:"#fff",fontSize:16,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",lineHeight:1}}>›</button>}
+      {/* photo count badge */}
+      {photoIds.length>1&&<div style={{position:"absolute",top:8,right:8,background:"rgba(0,0,0,.5)",color:"#fff",fontSize:10,borderRadius:10,padding:"2px 7px"}}>{idx+1}/{photoIds.length}</div>}
+    </div>
+    {/* dot indicators */}
+    {photoIds.length>1&&<div style={{display:"flex",justifyContent:"center",gap:5,marginTop:6}}>
+      {photoIds.map((_,i)=><div key={i} onClick={()=>setIdx(i)} style={{width:6,height:6,borderRadius:"50%",background:i===idx?"#185FA5":"#ddd",cursor:"pointer",transition:"background .2s"}}/>)}
+    </div>}
+  </div>;
+}
+function PastEventCard({ev,ci,fmt,onEdit,onDel,onPrev}){
+  const photoIds=ev.photoIds||[];
+  return <div style={{background:"#fff",border:"1px solid #e8e8e8",borderRadius:12,marginBottom:10,overflow:"hidden",boxShadow:"0 1px 4px rgba(0,0,0,.05)"}}>
+    <div style={{padding:"12px 13px"}}>
+      {/* title row */}
+      <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:8,marginBottom:6}}>
+        <div style={{fontWeight:600,fontSize:14,color:"#333",lineHeight:1.3,flex:1}}>{ev.title}</div>
+        <div style={{display:"flex",gap:4,flexShrink:0}}>
+          <Btn ch="✏️" onClick={onEdit} sm={1}/><Btn ch="🗑" onClick={onDel} d={1} sm={1}/>
+        </div>
+      </div>
+      {/* meta row: date + category chip */}
+      <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
+        <span style={{fontSize:11,color:"#888",fontWeight:500}}>📅 {fmt}</span>
+        <span style={{fontSize:10,padding:"2px 8px",borderRadius:10,background:ci.bg,color:ci.c,fontWeight:600}}>{ci.l}</span>
+      </div>
+      {/* note */}
+      {ev.note&&<div style={{fontSize:12,color:"#777",marginTop:6,lineHeight:1.4}}>{ev.note}</div>}
+      {/* swipeable photos */}
+      {photoIds.length>0&&<PhotoStrip photoIds={photoIds} photoMeta={ev.photoMeta||{}} onPrev={onPrev}/>}
+    </div>
+  </div>;
+}
 function CalendarPage({data,setData}){
   const today=new Date();const [curYear,setCurYear]=useState(today.getFullYear());const [curMonth,setCurMonth]=useState(today.getMonth());
   const [showForm,setShowForm]=useState(false);const [editId,setEditId]=useState(null);const [selDate,setSelDate]=useState("");
@@ -1109,50 +1395,25 @@ function CalendarPage({data,setData}){
     </div>;})}
   </div>
   {/* Past events */}
-  {pastEvts.length>0&&<div className="card">
-    <div className="ctitle" style={{color:"#888"}}>Past events</div>
-    {pastEvts.map(ev=>{const ci=catInfo(ev.cat);const fmt=fmtRange(ev);const photoIds=(ev.photoIds||[]).slice(0,3);const hasPhotos=photoIds.length>0;const extraPhotos=(ev.photoIds||[]).length-3;return <div key={ev.id} style={{padding:"10px 0",borderBottom:"1px solid #f0f0f0"}}>
-      <div style={{display:"flex",alignItems:"flex-start",gap:10}}>
-        {/* left: date + category stacked */}
-        <div style={{flexShrink:0,width:80,display:"flex",flexDirection:"column",gap:4,alignItems:"center"}}>
-          <div style={{background:"#f0f0f0",color:"#777",borderRadius:6,padding:"4px 0",fontSize:11,fontWeight:600,width:"100%",textAlign:"center"}}>{fmt}</div>
-          <span style={{fontSize:9,padding:"2px 6px",borderRadius:10,background:"#f0f0f0",color:"#999",fontWeight:500,textAlign:"center",width:"100%",boxSizing:"border-box"}}>{ci.l}</span>
-        </div>
-        {/* right: title + note + actions */}
-        <div className="flex1" style={{minWidth:0}}>
-          <div style={{display:"flex",alignItems:"flex-start",gap:6}}>
-            <div className="flex1" style={{minWidth:0}}>
-              <div style={{fontSize:13,fontWeight:500,color:"#555",lineHeight:1.3}}>{ev.title}</div>
-              {ev.note&&<div style={{fontSize:11,color:"#aaa",marginTop:2,lineHeight:1.4}}>{ev.note}</div>}
-            </div>
-            <div style={{display:"flex",gap:4,flexShrink:0}}>
-              <Btn ch="✏️" onClick={()=>openEdit(ev)} sm={1}/><Btn ch="🗑" onClick={()=>del(ev.id)} d={1} sm={1}/>
-            </div>
-          </div>
-          {hasPhotos&&<div style={{display:"flex",alignItems:"center",marginTop:8,gap:6,flexWrap:"wrap"}}>
-            {photoIds.map(fid=>{const m=ev.photoMeta?.[fid]||{};return <FThumb key={fid} fid={fid} fn={m.name} ft={m.type} onPrev={setPrev} onRm={null}/>;})
-            }{extraPhotos>0&&<span style={{fontSize:11,color:"#aaa"}}>+{extraPhotos} more</span>}
-          </div>}
-        </div>
-      </div>
-    </div>;})}
-  </div>}
+  {pastEvts.length>0&&<div>
+    <div style={{fontSize:12,fontWeight:600,color:"#aaa",marginBottom:8,letterSpacing:.5}}>PAST EVENTS</div>
+    {pastEvts.map(ev=>{const ci=catInfo(ev.cat);const fmt=fmtRange(ev);return <PastEventCard key={ev.id} ev={ev} ci={ci} fmt={fmt} onEdit={()=>openEdit(ev)} onDel={()=>del(ev.id)} onPrev={setPrev}/>;})}</div>}
   </div>;
 }
-const NAV=[{id:"dashboard",l:"Overview",i:"📊"},{id:"subjects",l:"Subjects",i:"📚"},{id:"summative",l:"Summative",i:"📋"},{id:"formative",l:"Formative",i:"📝"},{id:"enrichment",l:"Enrichment",i:"⭐"},{id:"skills",l:"Skills",i:"🏅"},{id:"achievements",l:"Achievements",i:"🏆"},{id:"timetable",l:"Timetable",i:"📅"},{id:"calendar",l:"Calendar",i:"🗓"},{id:"docs",l:"Documents",i:"📁"},{id:"settings",l:"Settings",i:"⚙️"}];
+const NAV=[{id:"dashboard",l:"Overview",i:"📊"},{id:"subjects",l:"Subjects",i:"📚"},{id:"summative",l:"Summative",i:"📋"},{id:"formative",l:"Formative",i:"📝"},{id:"enrichment",l:"Enrichment",i:"⭐"},{id:"skills",l:"Skills",i:"🏅"},{id:"achievements",l:"Achievements",i:"🏆"},{id:"reportbook",l:"Report Book",i:"📖"},{id:"timetable",l:"Timetable",i:"📅"},{id:"calendar",l:"Calendar",i:"🗓"},{id:"docs",l:"Documents",i:"📁"},{id:"settings",l:"Settings",i:"⚙️"}];
 const BNAV=[{id:"dashboard",l:"Overview",i:"📊"},{id:"summative",l:"Summative",i:"📋"},{id:"formative",l:"Formative",i:"📝"},{id:"skills",l:"Skills",i:"🏅"},{id:"_more",l:"More",i:"☰"}];
 function App(){
   const [data,setData]=useState(()=>ld());const [page,setPage]=useState("dashboard");
   const [showYear,setShowYear]=useState(false);const [showMore,setShowMore]=useState(false);
   const [photoData,setPhotoData]=useState(null);
   useEffect(()=>{gt(`pp_${data.year}`).then(r=>setPhotoData(r?.data||null)).catch(()=>setPhotoData(null));},[data.year]);
-  const pages={dashboard:<DashPage data={data} setPage={setPage}/>,subjects:<SubjPage data={data} setData={setData}/>,summative:<SumPage data={data} setData={setData}/>,formative:<FmPage data={data} setData={setData}/>,enrichment:<EnPage data={data} setData={setData}/>,skills:<SkPage data={data} setData={setData}/>,achievements:<AchPage data={data} setData={setData}/>,timetable:<TimetablePage data={data} setData={setData}/>,calendar:<CalendarPage data={data} setData={setData}/>,docs:<DocsPage data={data} setData={setData}/>,settings:<SetPage data={data} setData={setData}/>};
+  const pages={dashboard:<DashPage data={data} setPage={setPage}/>,subjects:<SubjPage data={data} setData={setData}/>,summative:<SumPage data={data} setData={setData}/>,formative:<FmPage data={data} setData={setData}/>,enrichment:<EnPage data={data} setData={setData}/>,skills:<SkPage data={data} setData={setData}/>,achievements:<AchPage data={data} setData={setData}/>,reportbook:<ReportBookPage data={data} setData={setData}/>,timetable:<TimetablePage data={data} setData={setData}/>,calendar:<CalendarPage data={data} setData={setData}/>,docs:<DocsPage data={data} setData={setData}/>,settings:<SetPage data={data} setData={setData}/>};
   const setYr=y=>{const u={...data,year:y};setData(u);sd(u);setShowYear(false);};
   const goPage=id=>{setPage(id);setShowMore(false);};
-  const ex=async()=>{try{const fs=await ga();const b=new Blob([JSON.stringify({...data,_files:fs},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=`tracker_${(data.childName||"data").replace(/\s+/g,"_")}_${new Date().toISOString().slice(0,10)}.json`;a.click();}catch(e){alert("Export failed: "+e.message);}};
-  const im=async e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=async ev=>{try{const p=JSON.parse(ev.target.result);const{_files,...ad}=p;if(_files?.length){await ca();for(const fi of _files)await sv(fi.id,fi.name,fi.type,fi.data);}const nd={...DF,...ad};setData(nd);sd(nd);}catch(err){alert("Invalid file.");}};r.readAsText(f);e.target.value="";};
+  const ex=async()=>{try{const fs=await ga();const b=new Blob([JSON.stringify({...data,_appVersion:APP_VERSION,_exportedAt:new Date().toISOString(),_files:fs},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=`tracker_${(data.childName||"data").replace(/\s+/g,"_")}_${new Date().toISOString().slice(0,10)}.json`;a.click();}catch(e){alert("Export failed: "+e.message);}};
+  const im=async e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=async ev=>{try{const p=JSON.parse(ev.target.result);const{_files,...ad}=p;if(_files?.length){await ca();for(const fi of _files)await sv(fi.id,fi.name,fi.type,fi.data);}const nd=migrateData(ad);setData(nd);sd(nd);}catch(err){alert("Invalid file.");}};r.readAsText(f);e.target.value="";};
   const pageTitle=NAV.find(n=>n.id===page)?.l||"";
-  const morePages=["enrichment","achievements","subjects","docs","settings","timetable","calendar"];
+  const morePages=["enrichment","achievements","subjects","docs","settings","timetable","calendar","reportbook"];
   return <>
     <div className="app">
       <div className="sb">
@@ -1190,7 +1451,7 @@ function App(){
       <div className="more-inner">
         <div style={{fontSize:13,fontWeight:600,color:"#444",marginBottom:12,textAlign:"center"}}>All sections</div>
         <div className="more-grid">
-          {[{id:"enrichment",l:"Enrichment",i:"⭐"},{id:"achievements",l:"Achievements",i:"🏆"},{id:"timetable",l:"Timetable",i:"📅"},{id:"calendar",l:"Calendar",i:"🗓"},{id:"subjects",l:"Subjects",i:"📚"},{id:"docs",l:"Documents",i:"📁"},{id:"settings",l:"Settings",i:"⚙️"}].map(n=><button key={n.id} className={`more-btn${page===n.id?" on":""}`} onClick={()=>goPage(n.id)}><span style={{fontSize:18}}>{n.i}</span>{n.l}</button>)}
+          {[{id:"enrichment",l:"Enrichment",i:"⭐"},{id:"achievements",l:"Achievements",i:"🏆"},{id:"reportbook",l:"Report Book",i:"📖"},{id:"timetable",l:"Timetable",i:"📅"},{id:"calendar",l:"Calendar",i:"🗓"},{id:"subjects",l:"Subjects",i:"📚"},{id:"docs",l:"Documents",i:"📁"},{id:"settings",l:"Settings",i:"⚙️"}].map(n=><button key={n.id} className={`more-btn${page===n.id?" on":""}`} onClick={()=>goPage(n.id)}><span style={{fontSize:18}}>{n.i}</span>{n.l}</button>)}
         </div>
         <div className="export-row">
           <button className="export-btn" onClick={()=>{ex();setShowMore(false);}}>⬇ Export backup</button>
