@@ -54,8 +54,8 @@ self.addEventListener('fetch',e=>{
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:system-ui,sans-serif;font-size:14px;background:#f0f0f0;color:#222;height:100vh;overflow:hidden}
-.app{display:flex;height:100vh;overflow:hidden}
+body{font-family:system-ui,sans-serif;font-size:14px;background:#f0f0f0;color:#222;height:100dvh;overflow:hidden}
+.app{display:flex;height:100dvh;overflow:hidden}
 
 /* ── Sidebar (desktop ≥ 640px) ── */
 .sb{width:185px;background:#fff;border-right:1px solid #e0e0e0;display:flex;flex-direction:column;flex-shrink:0;overflow-y:auto;height:100vh}
@@ -74,7 +74,7 @@ body{font-family:system-ui,sans-serif;font-size:14px;background:#f0f0f0;color:#2
 .main{flex:1;padding:16px;overflow-y:auto;min-width:0;height:100vh;padding-bottom:80px}
 
 /* ── Mobile top bar ── */
-.mob-header{display:none;background:#fff;border-bottom:1px solid #e0e0e0;padding:10px 14px;align-items:center;gap:10px;flex-shrink:0;z-index:10}
+.mob-header{display:none;background:#fff;border-bottom:1px solid #e0e0e0;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top, 0px));align-items:center;gap:10px;flex-shrink:0;z-index:10}
 .mob-avatar{width:34px;height:34px;border-radius:50%;object-fit:cover;flex-shrink:0;cursor:pointer;border:1px solid #eee;overflow:hidden;background:#E6F1FB;display:flex;align-items:center;justify-content:center;font-size:16px}
 .mob-title{font-size:15px;font-weight:600;flex:1}
 .mob-year-pill{background:#E6F1FB;color:#0C447C;border:1px solid #B5D4F4;border-radius:20px;padding:3px 10px;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap}
@@ -89,7 +89,7 @@ body{font-family:system-ui,sans-serif;font-size:14px;background:#f0f0f0;color:#2
 .ypill.on{background:#E6F1FB;color:#0C447C;border-color:#B5D4F4}
 
 /* ── Bottom nav (mobile) ── */
-.bnav{display:none;position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #e0e0e0;z-index:100;padding:6px 0 env(safe-area-inset-bottom,6px)}
+.bnav{display:none;position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #e0e0e0;z-index:100;padding:6px 0 env(safe-area-inset-bottom,0px)}
 .bnav-inner{display:flex;justify-content:space-around;max-width:480px;margin:0 auto}
 .bnav-btn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 8px;cursor:pointer;flex:1;min-width:0}
 .bnav-icon{font-size:20px;line-height:1}
