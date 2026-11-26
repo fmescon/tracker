@@ -111,8 +111,8 @@ body{font-family:system-ui,sans-serif;font-size:14px;background:#f0f0f0;color:#2
   body{overflow:hidden}
   .app{flex-direction:row}
   /* Wider sidebar on mobile: shows photo + name */
-  .sb{width:120px;padding:0;padding-top:env(safe-area-inset-top,0px)}
-  .sb-top{padding:8px 8px 6px;border-bottom:1px solid #e0e0e0}
+  .sb{width:120px;padding:0}
+  .sb-top{padding:8px 8px 6px;padding-top:calc(8px + env(safe-area-inset-top,0px));border-bottom:1px solid #e0e0e0}
   .sb-row{gap:5px;margin-bottom:6px}
   .sb-name{font-size:11px}
   .sb-sub{font-size:9px}
@@ -129,7 +129,7 @@ body{font-family:system-ui,sans-serif;font-size:14px;background:#f0f0f0;color:#2
   .mob-header{display:none}
   .bnav{display:none}
   /* Main content */
-  .main{padding:12px;padding-bottom:12px;height:100dvh;flex:1;overflow-y:auto;min-width:0}
+  .main{padding:12px;padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));height:100dvh;flex:1;overflow-y:auto;min-width:0}
   .grid2{grid-template-columns:1fr}
 }
 .card{background:#fff;border:1px solid #e0e0e0;border-radius:10px;padding:14px;margin-bottom:10px}
